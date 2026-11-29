@@ -7,7 +7,7 @@
 // Always trying the network first means a deploy is picked up on the next load
 // and the app's modules can never be served from two different versions. Map
 // tiles and fonts are other origins and are left to the browser cache.
-const VERSION = "vale-trails-v19";
+const VERSION = "vale-trails-v20";
 // Kept across app updates (only "vale-trails-v*" caches are replaced on update).
 const PHOTO_CACHE = "vale-photos";
 const STATE_CACHE = "vale-state";
@@ -131,6 +131,12 @@ self.addEventListener("push", (event) => {
   event.waitUntil(Promise.all([bumpBadge().catch(() => {}), self.registration.showNotification(msg.title || "Vale Trails", {
     body: msg.body || "",
     tag: msg.tag || undefined,
+    // A new alert with an old tag (the "summary" one) still buzzes instead of
+    // quietly replacing the last. Vibration works on Android; an iPhone uses its own
+    // sound and haptics, set in Settings > Notifications > Vale Trails.
+    renotify: !!msg.tag,
+    vibrate: [200, 100, 200, 100, 300],
+    silent: false,
     icon: "icons/icon-192.png",
     badge: "icons/badge-96.png",
     data: { url: msg.url || "./" },

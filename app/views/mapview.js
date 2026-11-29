@@ -242,7 +242,7 @@ export function MapView(app) {
       const title = document.createElement("b");
       title.textContent = camName(cam.name);
       const sub = document.createElement("span");
-      sub.textContent = `${count} photo${count === 1 ? "" : "s"}`;
+      sub.textContent = `${count} photo${count === 1 ? "" : "s"}${cam.approx && data.canPin ? " · spot is a guess, use Move pins" : ""}`;
       const go = document.createElement("button");
       go.className = "btn btn--primary btn--sm";
       go.textContent = "View photos";

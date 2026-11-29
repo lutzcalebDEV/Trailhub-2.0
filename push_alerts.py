@@ -184,13 +184,16 @@ def main():
             print(json.dumps(s, ensure_ascii=False))
         return 0
     req = urllib.request.Request(f"{api}/push/notify", data=json.dumps({"sightings": sightings}).encode("utf-8"),
-                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {secret}"},
+                                 # A User-Agent of our own: Cloudflare turns away Python's default one
+                                 # (error 1010) before the Worker ever sees it.
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {secret}",
+                                          "User-Agent": "TrailHub/1.0"},
                                  method="POST")
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             print("Push alerts:", r.read().decode("utf-8"))
     except Exception as e:
-        print(f"::warning::Push alerts failed: {e}")
+        print(f"::warning title=Push alerts not sent::{e}")
     return 0
 
 

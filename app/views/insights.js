@@ -77,7 +77,7 @@ export function Insights(app) {
     </${Panel}>`;
   } else {
     secondary = html`<${Panel} title="Camera">
-      <${Bars} data=${cams.slice(0, 7).map((c) => ({ label: camName(c.camera), value: c.value, camera: c.camera }))}
+      <${Bars} data=${cams.map((c) => ({ label: camName(c.camera), value: c.value, camera: c.camera }))}
         onSelect=${(d) => go({ camera: d.camera })} />
     </${Panel}>`;
   }

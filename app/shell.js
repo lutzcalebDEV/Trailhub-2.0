@@ -5,6 +5,7 @@ import { IconBtn, Select, Segmented, Switch, Chip, edgeBackHere, useSheetDrag } 
 import { speciesColor, LS, labelHour, getScrollY, faceIdName, isoDay } from "./core.js";
 import { RANGE_OPTIONS, rangeLabel, WEEKDAY_PLURAL, NOT_GAME, ALL_DEER, ALL_DEER_HINT, DEER_KINDS, pickColor } from "./analytics.js";
 import { UserMenu } from "./account.js";
+import { chooseSheet } from "./ask.js";
 
 const cx = (...xs) => xs.filter(Boolean).join(" ");
 
@@ -497,8 +498,21 @@ export function FilterBar({ filters, set, cameras, speciesList, count, camName, 
       tap: () => set({ species: filters.species === sp ? "All" : sp }) })),
     { k: "today", label: "Today", on: isToday,
       tap: () => set(isToday ? { range: "all", from: "", to: "" } : { range: "custom", from: today, to: today }) },
-    ...(cameras.length > 1 ? cameras.map((c) => ({ k: "cam-" + c.name, label: shortName(cn(c.name)), on: filters.camera === c.name,
+    // A few cameras get a chip each; more than that share one chip that opens a list,
+    // so the row doesn't become a long scroll.
+    ...(cameras.length > 1 && cameras.length <= FEW_CAMERAS ? cameras.map((c) => ({ k: "cam-" + c.name, label: shortName(cn(c.name)), on: filters.camera === c.name,
       tap: () => set({ camera: filters.camera === c.name ? "All" : c.name }) })) : []),
+    ...(cameras.length > FEW_CAMERAS ? [{ k: "cam", on: filters.camera !== "All",
+      label: html`${filters.camera !== "All" ? shortName(cn(filters.camera)) : "Camera"}<${Icon} name="chevronDown" size=${13} />`,
+      tap: async () => {
+        const mark = (on, text) => (on ? "✓ " : "") + text;
+        const v = await chooseSheet({ title: "Show photos from", options: [
+          { value: "All", label: mark(filters.camera === "All", "All cameras") },
+          ...[...cameras].sort((a, b) => cn(a.name).localeCompare(cn(b.name)))
+            .map((c) => ({ value: c.name, label: mark(filters.camera === c.name, cn(c.name)) })),
+        ] });
+        if (v) set({ camera: v });
+      } }] : []),
   ];
 
   // The chips that say which filters are on. `dup` marks the ones a lit quick chip
@@ -550,6 +564,8 @@ export function FilterBar({ filters, set, cameras, speciesList, count, camName, 
     </div>`, document.body)}
   </div>`;
 }
+
+const FEW_CAMERAS = 3;
 
 // "Food Plot (Tall Stand)" -> "Food Plot": chips have no room for the part in brackets.
 const shortName = (name) => String(name || "").replace(/\s*\([^)]*\)\s*$/, "").trim() || name;

@@ -27,6 +27,33 @@ export function Stands(app) {
     await removeStand(s.id);
     setBusy("");
   };
+  const rowOf = (s) => {
+    const r = s.camera ? standWind((data.stands || {})[s.camera], wind) : null;
+    const acts = s.camera ? [{ label: "Move", icon: "map", onClick: () => setView("map") }]
+      : mine(s) ? [{ label: "Edit", icon: "pencil", onClick: () => openWind({ start: s.id }) },
+        { label: "Delete", icon: "trash", danger: true, onClick: () => remove(s) }] : [];
+    const menu = async () => {
+      const pick = await chooseSheet({ title: s.label, options: [
+        { value: "show", label: "Show on Live wind" },
+        ...(s.camera ? [{ value: "map", label: "Move its pin on the Map" }] : []),
+        ...(mine(s) ? [{ value: "edit", label: "Rename or move" }, { value: "delete", label: "Delete", danger: true }] : []) ] });
+      if (pick === "show") openWind({ show: s.id });
+      else if (pick === "map") setView("map");
+      else if (pick === "edit") openWind({ start: s.id });
+      else if (pick === "delete") remove(s);
+    };
+    return html`<${SwipeRow} key=${s.id} actions=${acts}>
+      <button type="button" className="insetrow" onClick=${() => openWind({ show: s.id })}>
+        <span className=${"standrow__icon" + (s.camera ? " is-cam" : "")}><${Icon} name=${s.camera ? "camera" : "stand"} size=${19} /></span>
+        <span className="insetrow__text"><b>${s.label}</b><small>${s.camera ? (s.pinned ? "Pinned on the Map" : "Pin is approximate") : `Added by ${s.by || "someone"}`}</small>
+          ${s.air && html`<small>${s.air.text}${s.air.toward != null ? " (estimate)" : ""}</small>`}</span>
+        ${r && html`<span className=${"windpill is-" + r.level}>${r.text}</span>`}
+      </button>
+      <button type="button" className="insetrow__more" aria-label=${`More for ${s.label}`} disabled=${busy === s.id} onClick=${menu}><${Icon} name="more" size=${20} /></button>
+    </${SwipeRow}>`;
+  };
+  const added = list.filter((s) => !s.camera);
+  const cams = list.filter((s) => s.camera).sort((a, b) => a.label.localeCompare(b.label));
   return html`<div className="col" style=${{ gap: 16 }}>
     <div className="castacts">
       <${Btn} variant="primary" icon="pin" disabled=${!site} onClick=${() => openWind({ start: "new" })}>Add a stand</${Btn}>
@@ -37,35 +64,15 @@ export function Stands(app) {
       <span><b>Forecast this hour: ${wind.unsure ? "" : wind.dir + " "}${Math.round(wind.speed)} mph, gusts ${Math.round(wind.gust)}</b><small>${scent}</small></span></div>`}
     ${site && html`<${WindNow} site=${site} forecast=${data.forecast} now=${now} />`}
     <section>
-      <h2 className="grouphead">${list.length} stand${list.length === 1 ? "" : "s"}</h2>
-      ${list.length === 0 ? html`<p className="faint">No stands yet. Add one to see where your scent goes.</p>` : html`<ul className="inset">
-        ${list.map((s) => {
-          const r = s.camera ? standWind((data.stands || {})[s.camera], wind) : null;
-          const acts = s.camera ? [{ label: "Move", icon: "map", onClick: () => setView("map") }]
-            : mine(s) ? [{ label: "Edit", icon: "pencil", onClick: () => openWind({ start: s.id }) },
-              { label: "Delete", icon: "trash", danger: true, onClick: () => remove(s) }] : [];
-          const menu = async () => {
-            const pick = await chooseSheet({ title: s.label, options: [
-              { value: "show", label: "Show on Live wind" },
-              ...(s.camera ? [{ value: "map", label: "Move its pin on the Map" }] : []),
-              ...(mine(s) ? [{ value: "edit", label: "Rename or move" }, { value: "delete", label: "Delete", danger: true }] : []) ] });
-            if (pick === "show") openWind({ show: s.id });
-            else if (pick === "map") setView("map");
-            else if (pick === "edit") openWind({ start: s.id });
-            else if (pick === "delete") remove(s);
-          };
-          return html`<${SwipeRow} key=${s.id} actions=${acts}>
-            <button type="button" className="insetrow" onClick=${() => openWind({ show: s.id })}>
-              <span className=${"standrow__icon" + (s.camera ? " is-cam" : "")}><${Icon} name=${s.camera ? "camera" : "stand"} size=${19} /></span>
-              <span className="insetrow__text"><b>${s.label}</b><small>${s.camera ? (s.pinned ? "Camera" : "Camera, pin is approximate") : `Added by ${s.by || "someone"}`}</small>
-                ${s.air && html`<small>${s.air.text}${s.air.toward != null ? " (estimate)" : ""}</small>`}</span>
-              ${r && html`<span className=${"windpill is-" + r.level}>${r.text}</span>`}
-            </button>
-            <button type="button" className="insetrow__more" aria-label=${`More for ${s.label}`} disabled=${busy === s.id} onClick=${menu}><${Icon} name="more" size=${20} /></button>
-          </${SwipeRow}>`;
-        })}
-      </ul>`}
-      ${list.some((s) => mine(s)) && html`<p className="groupfoot">Swipe a stand left to edit or delete it.</p>`}
+      <h2 className="grouphead">${added.length} stand${added.length === 1 ? "" : "s"}</h2>
+      ${added.length === 0 ? html`<p className="faint">No stands yet. Add one to see where your scent goes.</p>`
+        : html`<ul className="inset">${added.map(rowOf)}</ul>`}
+      ${added.some((s) => mine(s)) && html`<p className="groupfoot">Swipe a stand left to edit or delete it.</p>`}
     </section>
+    ${cams.length > 0 && html`<section>
+      <h2 className="grouphead">${cams.length} camera${cams.length === 1 ? "" : "s"}</h2>
+      <ul className="inset">${cams.map(rowOf)}</ul>
+      ${cams.some((s) => !s.pinned) && html`<p className="groupfoot">Pins marked approximate can be moved on the Map page.</p>`}
+    </section>`}
   </div>`;
 }

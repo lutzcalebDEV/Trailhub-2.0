@@ -2378,3 +2378,15 @@ button.harvest__photo { cursor: pointer; }
 .segmented[data-on] button { white-space: nowrap; }
 .windmap .windpin b { max-width: 96px; }
 [data-theme="dark"] .input { color-scheme: dark; }
+
+/* Home with many cameras: one line for all of them, the ones needing a look below. */
+.camsum { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.camsum + .camcards { margin-top: -12px; }
+.camsum .camcard__dot { display: block; }
+.camsum__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.camsum__text b { font-size: 15px; font-weight: 650; }
+.camsum__text small { font-size: 13px; color: var(--text-muted); }
+.camsum__more { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--accent); flex: none; }
+.camsum__more svg { transition: transform .2s; }
+.camsum[aria-expanded="true"] .camsum__more svg { transform: rotate(180deg); }
+.quickchips .chip svg { margin-left: 2px; }

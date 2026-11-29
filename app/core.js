@@ -1086,6 +1086,40 @@ export function safeToReload() {
   return !document.querySelector(".lb, .modal, .drawer, .mapbox.is-full, .harvestform, .livewind, .asksheet");
 }
 
+// Every camera gets a spot on the map. SPYPOINT's positions are rounded to about 1 km,
+// so cameras on one property land on the same point and hide each other; a camera
+// with no GPS fix yet has no spot at all. Unpinned cameras sharing a point are
+// spread on a small ring, and ones without a spot start in the middle of the rest,
+// so each can be seen, tapped and dragged to its real place with Move pins.
+// Positions made up here are marked `approx`.
+export function placeCameras(cameras) {
+  const has = (c) => c.latitude != null && c.longitude != null;
+  const known = cameras.filter(has);
+  if (!known.length || known.length === cameras.length && new Set(known.map((c) => `${c.latitude},${c.longitude}`)).size === known.length) return cameras;
+  const mid = [known.reduce((s, c) => s + c.latitude, 0) / known.length, known.reduce((s, c) => s + c.longitude, 0) / known.length];
+  const spot = (c) => (has(c) ? [c.latitude, c.longitude] : mid);
+  const groups = new Map();
+  cameras.forEach((c, i) => {
+    if (c.pinned) return;
+    const [la, lo] = spot(c);
+    const k = la.toFixed(4) + "," + lo.toFixed(4);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(i);
+  });
+  const out = cameras.slice();
+  const R = 0.0012; // about 130 m
+  for (const idx of groups.values()) {
+    idx.forEach((i, n) => {
+      const c = cameras[i];
+      const [la, lo] = spot(c);
+      if (idx.length === 1) { if (!has(c)) out[i] = { ...c, latitude: la, longitude: lo, approx: true }; return; }
+      const a = (2 * Math.PI * n) / idx.length;
+      out[i] = { ...c, latitude: la + R * Math.cos(a), longitude: lo + (R * Math.sin(a)) / Math.cos((la * Math.PI) / 180), approx: true };
+    });
+  }
+  return out;
+}
+
 export function useData(auth, onSignedOut, pollMs = 5 * 60 * 1000) {
   const [data, setData] = useState(loadInitialData);
   const [refreshing, setRefreshing] = useState(false);
@@ -1154,14 +1188,15 @@ export function useData(auth, onSignedOut, pollMs = 5 * 60 * 1000) {
   const shown = useMemo(() => {
     const kept = data.forecast;
     const newer = forecast && !(kept && Date.parse(kept.fetchedAt) > Date.parse(forecast.fetchedAt));
-    if (!newer && !pins) return data;
     const out = { ...data };
     if (newer) out.forecast = forecast;
+    let cams = data.cameras;
     if (pins) {
       out.canPin = true;
-      if (data.cameras.some((c) => pins[c.name])) out.cameras = data.cameras.map((c) => (pins[c.name]
+      if (cams.some((c) => pins[c.name])) cams = cams.map((c) => (pins[c.name]
         ? { ...c, latitude: pins[c.name][0], longitude: pins[c.name][1], pinned: true } : c));
     }
+    out.cameras = placeCameras(cams);
     return out;
   }, [data, forecast, pins]);
   return { data: shown, refresh, refreshing, setPins };
