@@ -160,7 +160,7 @@ function App() {
   // shown, or even fetched, without one: the app is the sign-in screen until then.
   const [uploadAuth, setUploadAuth] = useState(loadSession);
   setApiAuth(uploadAuth);
-  const { data, refresh, refreshing, setPins } = useData(uploadAuth, () => setUploadAuth(null));
+  const { data, refresh, refreshing, setPins, whyFailed } = useData(uploadAuth, () => setUploadAuth(null));
   // "dark", "light", or "auto" to follow the phone's own setting.
   const [themePref, setThemePref] = usePersistent(LS.theme, "dark");
   const systemDark = useMedia("(prefers-color-scheme: dark)");
@@ -665,10 +665,10 @@ function App() {
     }
     const before = new Set(data.captures.map((c) => c.id));
     const fresh = await refresh({ byHand: true });
-    if (!fresh) { showToast("err", "Couldn’t reach the site — try again"); return; }
+    if (!fresh) { showToast("err", refreshTrouble(whyFailed(), data.generatedAt)); return; }
     const added = fresh.captures.filter((c) => !before.has(c.id)).length;
     showToast("ok", added ? `${added} new photo${added === 1 ? "" : "s"}` : "No new photos yet");
-  }, [data.captures, refresh, showToast, clearFilters]);
+  }, [data.captures, data.generatedAt, refresh, whyFailed, showToast, clearFilters]);
 
   const pullRefresh = useCallback(() => manualRefresh({ keepFilters: true }), [manualRefresh]);
 
@@ -1081,3 +1081,14 @@ function App() {
 const root = ReactDOM.createRoot(document.getElementById("root"));
 // Opened straight onto another page: have it ready first, so its scroll spot holds.
 loadPage(readRoute().view || "overview").catch(() => {}).then(() => root.render(html`<${App} />`));
+// What a refresh that got nothing says: what happened, and that the photos on screen
+// are still there (and how old they are).
+function refreshTrouble(why, checked) {
+  const kept = checked ? `Last updated ${timeAgo(checked)}.` : "The photos you had are still here.";
+  if (why === "signedout") return "You were signed out. Sign in again to get new photos.";
+  if (why === "busy") return "Lots of refreshing just now. Wait a few seconds, then pull down again.";
+  if (why === "server") return `The photo server is having trouble. ${kept}`;
+  if (why === "offline") return `No signal right now. ${kept}`;
+  return `Couldn’t connect. The signal may be weak here. ${kept}`;
+}
+

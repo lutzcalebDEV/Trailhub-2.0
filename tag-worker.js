@@ -1544,7 +1544,13 @@ export default {
       // for one as the username is typed).
       const strict = path === "/login" || path === "/register" || path === "/passkey/register" || path === "/passkey/login" ||
         (path === "/password" && request.method === "POST");
-      if (await overLimit(env, strict ? "LOGIN_LIMITER" : "WRITE_LIMITER", request)) {
+      // Reads with a session token get a roomier limit of their own: opening the app
+      // is a dozen reads, and a family on one Wi-Fi shares one address. A token
+      // can't be guessed, so this opens no door to password guessing (passwords
+      // sent on reads still count against the strict write limit).
+      const tokenRead = request.method === "GET" && (request.headers.get("Authorization") || "").startsWith("Bearer ");
+      const limiter = strict ? "LOGIN_LIMITER" : tokenRead && env.READ_LIMITER ? "READ_LIMITER" : "WRITE_LIMITER";
+      if (await overLimit(env, limiter, request)) {
         return json({ error: "Too many attempts. Wait a minute and try again." }, 429);
       }
       if (path === "/login") return await handleLogin(request, env);

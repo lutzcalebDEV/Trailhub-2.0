@@ -53,3 +53,11 @@ name = "WRITE_LIMITER"
 type = "ratelimit"
 namespace_id = "1002"
 simple = { limit = 20, period = 10 }
+
+# Reads made with a signed-in session (opening the app, refreshing): roomier, since
+# several phones on one Wi-Fi share an address and a token can't be guessed.
+[[unsafe.bindings]]
+name = "READ_LIMITER"
+type = "ratelimit"
+namespace_id = "1003"
+simple = { limit = 120, period = 10 }

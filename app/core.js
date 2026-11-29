@@ -186,7 +186,8 @@ async function apiGet(path) {
   if (!TAGS_API || !apiAuth) throw new NotSignedIn("Sign in");
   const r = await fetch(TAGS_API + path, { headers: { Authorization: authHeader(apiAuth) }, cache: "no-store" });
   if (r.status === 401) throw new NotSignedIn("Sign in");
-  if (!r.ok) throw new Error(`${path} failed (${r.status})`);
+  if (r.status === 429) throw new TooManyAttempts("Too many requests");
+  if (!r.ok) throw Object.assign(new Error(`${path} failed (${r.status})`), { status: r.status });
   return r;
 }
 const getJSON = async (path) => (await apiGet(path)).json();
@@ -1120,6 +1121,15 @@ export function placeCameras(cameras) {
   return out;
 }
 
+// What went wrong, in the words a refresh message uses.
+export function failReason(e) {
+  if (e instanceof NotSignedIn) return "signedout";
+  if (e instanceof TooManyAttempts) return "busy";
+  if (e && e.status >= 500) return "server";
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return "offline";
+  return "network"; // the request never got an answer: weak or no signal, mostly
+}
+
 export function useData(auth, onSignedOut, pollMs = 5 * 60 * 1000) {
   const [data, setData] = useState(loadInitialData);
   const [refreshing, setRefreshing] = useState(false);
@@ -1129,6 +1139,8 @@ export function useData(auth, onSignedOut, pollMs = 5 * 60 * 1000) {
   const forecastAt = useRef(0);
   const [pins, setPins] = useState(null);
   const mounted = useRef(true);
+  // Why the last refresh failed, for the message a tap on refresh shows (failReason).
+  const failed = useRef(null);
   const signedOut = useRef(onSignedOut);
   signedOut.current = onSignedOut;
   const user = auth && auth.token ? auth.user : null;
@@ -1138,7 +1150,14 @@ export function useData(auth, onSignedOut, pollMs = 5 * 60 * 1000) {
     const byHand = !!opts && opts.byHand === true;
     setRefreshing(true);
     try {
-      const fresh = await fetchLatestData();
+      // One quiet second try before giving up: an iPhone often drops the first
+      // request after the app wakes, and the Worker may have said "slow down".
+      const fresh = await fetchLatestData().catch(async (e) => {
+        if (e instanceof NotSignedIn || (e.status && e.status < 500)) throw e;
+        await new Promise((ok) => setTimeout(ok, e instanceof TooManyAttempts ? 4000 : 1500));
+        return fetchLatestData();
+      });
+      failed.current = null;
       // pull.py only rewrites data.js (with a new generatedAt) when something changed.
       // Keeping the old object when it didn't saves re-filtering every photo on each
       // poll and every time the phone comes back to the app.
@@ -1159,6 +1178,7 @@ export function useData(auth, onSignedOut, pollMs = 5 * 60 * 1000) {
       return fresh;
     } catch (e) {
       if (e instanceof NotSignedIn && signedOut.current) signedOut.current();
+      failed.current = failReason(e);
       return null; // keep current data
     } finally { if (mounted.current) setRefreshing(false); }
   }, [user, auth && auth.token]);
@@ -1199,5 +1219,5 @@ export function useData(auth, onSignedOut, pollMs = 5 * 60 * 1000) {
     out.cameras = placeCameras(cams);
     return out;
   }, [data, forecast, pins]);
-  return { data: shown, refresh, refreshing, setPins };
+  return { data: shown, refresh, refreshing, setPins, whyFailed: () => failed.current };
 }
