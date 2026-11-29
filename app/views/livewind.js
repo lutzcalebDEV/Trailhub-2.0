@@ -10,7 +10,7 @@ import { parseHours, windOver, standWind } from "../deercast.js";
 import { calmAir, scentText } from "../terrain.js";
 import { showParcels } from "../parcels.js";
 import { loadLeaflet, SAT_TILES, SAT_CREDIT } from "./mapview.js";
-import { runWind, plumeColor, makePin } from "./windmap.js";
+import { runWind, plumeColor, makePin, declutter } from "./windmap.js";
 import { useWindNow } from "./windnow.js";
 
 const HOUR = 3600000;
@@ -172,7 +172,10 @@ export function LiveWind({ app, site, start, show, onClose }) {
         setSel(s.id);
       });
     });
-    return () => { group.remove(); };
+    const tidy = () => declutter(elRef.current);
+    const raf = requestAnimationFrame(tidy);
+    map.on("zoomend moveend", tidy);
+    return () => { cancelAnimationFrame(raf); map.off("zoomend moveend", tidy); group.remove(); };
   }, [ready, pinKey]);
 
   // The wind, and a plume from each stand, read fresh on every frame.

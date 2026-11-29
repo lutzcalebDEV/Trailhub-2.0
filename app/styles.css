@@ -2390,3 +2390,14 @@ button.harvest__photo { cursor: pointer; }
 .camsum__more svg { transition: transform .2s; }
 .camsum[aria-expanded="true"] .camsum__more svg { transform: rotate(180deg); }
 .quickchips .chip svg { margin-left: 2px; }
+
+/* Wind maps with many pins: cameras are small camera dots, and a stand's tag that
+   would cover a more important one shrinks to a dot in its rating's colour. */
+.windpin.is-dot, .windpin.is-tucked { width: 14px; height: 14px; padding: 0; border: 2px solid #fff; border-radius: 50%;
+  background: var(--pin, #ff7a2f); transform: translate(-50%, -50%); box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.windpin.is-dot::after, .windpin.is-tucked::after, .windpin.is-tucked > * { display: none; }
+.windpin.is-cam.is-dot { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
+  background: rgba(29,78,137,.94); border-color: var(--pin, #60a5fa); }
+.windpin.is-cam.is-dot > b { display: none; }
+.windpin.is-cam.is-dot > i { width: 12px; height: 12px; }
+.windpin__hit .windpin.is-dot, .windpin__hit .windpin.is-tucked { cursor: pointer; }

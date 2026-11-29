@@ -13,9 +13,14 @@ const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matche
 const PLUME = { good: "52,211,153", risky: "245,181,63", avoid: "240,113,111" };
 export const plumeColor = (rating, camera) => PLUME[rating && rating.level] || (camera ? "96,165,250" : "255,122,47");
 // A stand's name tag. Cameras are blue, start with "(Cam)" and carry a camera.
+// Nobody sits at a camera, so on a wind map it's a small camera dot unless it's the
+// one picked; its name would only crowd the stands'.
 export function makePin(s, extra = "") {
   const el = document.createElement("div");
-  el.className = `windpin is-${s.rating ? s.rating.level : "none"}${s.camera ? " is-cam" : ""}${extra}`;
+  const sel = extra.includes("is-sel");
+  el.className = `windpin is-${s.rating ? s.rating.level : "none"}${s.camera ? " is-cam" : ""}${s.camera && !sel ? " is-dot" : ""}${extra}`;
+  el.dataset.rank = sel ? 9 : s.camera ? 1 : s.rating ? 3 : 2;
+  if (s.camera && !sel) el.title = s.label;
   if (s.camera) {
     const icon = document.createElement("i");
     icon.setAttribute("aria-hidden", "true");
@@ -25,6 +30,21 @@ export function makePin(s, extra = "") {
   name.textContent = (s.camera ? "(Cam) " : "") + s.label; // typed by people, so never as HTML
   el.append(name);
   return el;
+}
+// Name tags that would overlap a more important one shrink to a dot (is-tucked).
+// Run again after the map moves or zooms: tags come back as there's room.
+export function declutter(root) {
+  if (!root) return;
+  const tags = [...root.querySelectorAll(".windpin:not(.is-dot)")];
+  tags.forEach((el) => el.classList.remove("is-tucked"));
+  const boxes = tags.map((el) => ({ el, rank: Number(el.dataset.rank) || 0, r: el.getBoundingClientRect() }))
+    .sort((a, b) => b.rank - a.rank);
+  const kept = [];
+  for (const b of boxes) {
+    const { r } = b;
+    if (kept.some((k) => r.left < k.right + 4 && r.right > k.left - 4 && r.top < k.bottom + 2 && r.bottom > k.top - 2)) b.el.classList.add("is-tucked");
+    else kept.push(r);
+  }
 }
 const PUFFS = 90;
 const puff = () => ({ at: Math.random(), side: (Math.random() + Math.random() + Math.random()) / 1.5 - 1, size: 1 + Math.random() * 1.7 });
@@ -177,6 +197,7 @@ export function WindMap({ stands, site, wind, time, onOpen }) {
     mapRef.current = map;
     const frame = () => {
       map.invalidateSize();
+      requestAnimationFrame(() => declutter(elRef.current));
       const pts = stands.map((s) => [s.latitude, s.longitude]);
       if (pts.length > 1) map.fitBounds(pts, { paddingTopLeft: [80, 110], paddingBottomRight: [80, 50], maxZoom: 15.5, animate: false });
       else map.setView(pts[0] || [site.lat, site.lng], 15);
@@ -202,7 +223,8 @@ export function WindMap({ stands, site, wind, time, onOpen }) {
       L.marker([s.latitude, s.longitude], { interactive: false, keyboard: false,
         icon: L.divIcon({ className: "", iconSize: [0, 0], html: el }) }).addTo(group);
     });
-    return () => { group.remove(); };
+    const raf = requestAnimationFrame(() => declutter(elRef.current));
+    return () => { cancelAnimationFrame(raf); group.remove(); };
   }, [ready, spots, labels]);
 
   useEffect(() => {
