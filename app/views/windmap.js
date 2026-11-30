@@ -46,6 +46,23 @@ export function declutter(root) {
     else kept.push(r);
   }
 }
+// Dashed lines from a stand to the cameras near it (nearby.js), with each one's
+// distance at the camera end. Returns the layer, to remove when done.
+export function nearLines(L, map, stand, cameras) {
+  const group = L.layerGroup().addTo(map);
+  for (const n of (stand && stand.near) || []) {
+    const cam = (cameras || []).find((c) => c.name === n.camera);
+    if (!cam) continue;
+    L.polyline([[stand.latitude, stand.longitude], [cam.latitude, cam.longitude]],
+      { color: "#fff", weight: 2, opacity: 0.9, dashArray: "5 7", interactive: false }).addTo(group);
+    const tag = document.createElement("div");
+    tag.className = "nearline__tag";
+    tag.textContent = `${Math.round(n.dist * 1.0936 / 10) * 10} yd`;
+    L.marker([(stand.latitude + cam.latitude) / 2, (stand.longitude + cam.longitude) / 2],
+      { interactive: false, keyboard: false, icon: L.divIcon({ className: "", iconSize: [0, 0], html: tag }) }).addTo(group);
+  }
+  return group;
+}
 const PUFFS = 90;
 const puff = () => ({ at: Math.random(), side: (Math.random() + Math.random() + Math.random()) / 1.5 - 1, size: 1 + Math.random() * 1.7 });
 

@@ -2401,3 +2401,7 @@ button.harvest__photo { cursor: pointer; }
 .windpin.is-cam.is-dot > b { display: none; }
 .windpin.is-cam.is-dot > i { width: 12px; height: 12px; }
 .windpin__hit .windpin.is-dot, .windpin__hit .windpin.is-tucked { cursor: pointer; }
+
+/* Lines from a picked stand to the cameras near it, with the distance halfway. */
+.nearline__tag { position: absolute; transform: translate(-50%, -50%); padding: 2px 7px; border-radius: 999px;
+  background: rgba(10,14,12,.82); color: #fff; font: 600 11.5px/1.3 var(--font); white-space: nowrap; pointer-events: none; }

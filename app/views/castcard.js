@@ -3,6 +3,7 @@ import { html, useState, useEffect, useMemo } from "../react.js";
 import { Icon } from "../icons.js";
 import { fmtTime, fmtDateLong } from "../core.js";
 import { buildCast, standWind } from "../deercast.js";
+import { allStands } from "../nearby.js";
 
 export const cx = (...xs) => xs.filter(Boolean).join(" ");
 export const tone = (band) => "cast-" + band.toLowerCase();
@@ -54,14 +55,20 @@ function Score({ day }) {
 }
 
 /* ------------------------------- Home card -------------------------------- */
+const RANK = { good: 0, risky: 1, avoid: 2 };
 export function CastCard(app) {
   const [cast, now] = useCast(app, false);
+  useEffect(() => { if (app.loadStands) app.loadStands(); }, [app.loadStands]);
   if (!cast) return null;
   const day = cast.days[0];
   const left = day.windows.filter((w) => w.end > now);
   const open = (key) => { openOn = key; app.setView("deercast"); };
   const next = left[0] || day.windows[0];
-  const stands = next ? (app.data.cameras || []).map((c) => ({ name: app.camName(c.name), r: standWind((app.data.stands || {})[c.name], next.wind) })).filter((x) => x.r) : [];
+  // The stands people sit, when any are rated (else the cameras), best first.
+  const all = next ? allStands(app) : [];
+  const pool = all.some((s) => !s.camera && s.notes) ? all.filter((s) => !s.camera) : all;
+  const stands = pool.map((s) => ({ name: s.label, r: standWind(s.notes, next.wind) })).filter((x) => x.r)
+    .sort((a, b) => RANK[a.r.level] - RANK[b.r.level]).slice(0, 4);
   return html`<section className="cast" aria-label="DeerCast">
     <button type="button" className="cast__main" onClick=${() => open(day.key)}>
       <span className="cast__text">

@@ -6,6 +6,9 @@ import { Empty, Btn, Chip, healthItems } from "../ui.js";
 import { filterCaptures, cameraStatus, NOT_GAME } from "../analytics.js";
 import { LS, usePersistent, timeAgo, fmtDateLong, parseIsoDay } from "../core.js";
 import { showParcels, PARCEL_ZOOM } from "../parcels.js";
+import { parseHours, windOver, standWind } from "../deercast.js";
+import { allStands, nearText, windsText, distBearing, farText } from "../nearby.js";
+import { makePin, declutter, nearLines, runWind, plumeColor } from "./windmap.js";
 
 const cx = (...xs) => xs.filter(Boolean).join(" ");
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
@@ -160,22 +163,64 @@ export function MapView(app) {
     some: "Too many to show. Zoom in for the rest", error: "Property lines are unavailable right now",
     ok: "Approximate tax parcels, not a survey" }[parcelState];
 
-  // Stands added on the Live wind map.
+  // Stands added on Live wind, rated for this hour's wind. Tapping one says how the
+  // wind suits it and which cameras are near, with lines drawn to them.
   useEffect(() => { loadStands(); }, [loadStands]);
+  const hourNow = Math.floor(Date.now() / 3600000) * 3600000;
+  const windNow = useMemo(() => {
+    const row = parseHours(data.forecast).get(hourNow);
+    return row ? windOver([row]) : null;
+  }, [data.forecast, hourNow]);
+  const spots = useMemo(() => allStands({ data, stands, camName, captures, ov }).filter((s) => !s.camera)
+    .map((s) => ({ ...s, rating: standWind(s.notes, windNow) })), [data, stands, camName, captures, ov, windNow]);
+  const spotKey = spots.map((s) => [s.id, s.label, s.latitude, s.longitude, s.rating && s.rating.text, s.near.map((n) => n.camera + Math.round(n.dist)).join("+")].join()).join(";");
   useEffect(() => {
     const L = window.L, map = mapRef.current;
     if (moving || !auth || !L || !map) return undefined;
     const group = L.layerGroup().addTo(map);
-    stands.forEach((s) => {
-      const el = document.createElement("div");
-      el.className = "windpin is-none";
-      const b = document.createElement("b");
-      b.textContent = s.name; // typed by people, so never as HTML
-      el.append(b);
-      L.marker([s.lat, s.lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: "", iconSize: [0, 0], html: el }) }).addTo(group);
+    let linesOn = null;
+    spots.forEach((s) => {
+      const pop = document.createElement("div");
+      pop.className = "vt-popup";
+      const add = (tag, text) => { const n = document.createElement(tag); n.textContent = text; pop.append(n); return n; }; // names typed by people, so never as HTML
+      add("b", s.label);
+      if (s.rating) add("span", `Wind now: ${s.rating.text}`);
+      if (windsText(s.notes)) add("span", windsText(s.notes));
+      add("span", (s.near.length ? "Cameras: " : "") + nearText(s, 3));
+      const go = add("button", "Live wind");
+      go.className = "btn btn--primary btn--sm";
+      go.addEventListener("click", () => openWind({ show: s.id }));
+      const mk = L.marker([s.latitude, s.longitude], { title: s.label,
+        icon: L.divIcon({ className: "windpin__hit", iconSize: [44, 44], iconAnchor: [22, 22], html: makePin(s) }) }).bindPopup(pop).addTo(group);
+      mk.on("popupopen", () => { if (linesOn) linesOn.remove(); linesOn = nearLines(L, map, s, data.cameras); });
+      mk.on("popupclose", () => { if (linesOn) { linesOn.remove(); linesOn = null; } });
     });
-    return () => { group.remove(); };
-  }, [stands, moving, auth, cams, theme, leafletReady]);
+    const tidy = () => declutter(elRef.current);
+    const raf = requestAnimationFrame(tidy);
+    map.on("zoomend moveend", tidy);
+    return () => { cancelAnimationFrame(raf); map.off("zoomend moveend", tidy); if (linesOn) linesOn.remove(); group.remove(); };
+  }, [spotKey, moving, auth, cams, theme, leafletReady]);
+
+  // Wind and scent, when turned on: the streaks and stand plumes from Live wind, for now.
+  const [windLayer, setWindLayer] = usePersistent(LS.mapWind, "off");
+  const windOn = windLayer === "on" && !!windNow && !moving;
+  const canvasRef = useRef(null);
+  const liveRef = useRef({});
+  liveRef.current = { windNow, spots };
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!windOn || !canvasRef.current || !map) return undefined;
+    const a = runWind(canvasRef.current, () => liveRef.current.windNow, () => {
+      const m = mapRef.current;
+      return m ? liveRef.current.spots.map((s) => {
+        const p = m.latLngToContainerPoint([s.latitude, s.longitude]);
+        return { id: s.id, x: p.x, y: p.y, color: plumeColor(s.rating, false) };
+      }) : [];
+    });
+    const wake = () => a.wake();
+    map.on("move zoom", wake);
+    return () => { map.off("move zoom", wake); a.stop(); };
+  }, [windOn, auth, cams, theme, leafletReady]);
 
   // Where deer were taken, when turned on.
   const [harvestLayer, setHarvestLayer] = usePersistent(LS.mapHarvests, "off");
@@ -243,15 +288,19 @@ export function MapView(app) {
       title.textContent = camName(cam.name);
       const sub = document.createElement("span");
       sub.textContent = `${count} photo${count === 1 ? "" : "s"}${cam.approx && data.canPin ? " · spot is a guess, use Move pins" : ""}`;
+      // The stand nearest a pinned camera, to see where you'd sit to hunt what it sees.
+      const close = cam.pinned ? spots.map((s) => ({ s, ...distBearing(cam, s) })).sort((a, b) => a.dist - b.dist)[0] : null;
+      const nearest = close && close.dist < 1600 ? document.createElement("span") : null;
+      if (nearest) nearest.textContent = `Nearest stand: ${close.s.label}, ${farText(close.dist)}`;
       const go = document.createElement("button");
       go.className = "btn btn--primary btn--sm";
       go.textContent = "View photos";
       go.addEventListener("click", () => { setFilter({ camera: cam.name, gameOnly: true }); setView("gallery"); });
-      pop.append(title, sub, go);
+      pop.append(title, sub, ...(nearest ? [nearest] : []), go);
       mk.bindPopup(pop);
       mk.on("click", () => setFilter({ camera: cameraRef.current === cam.name ? "All" : cam.name }));
     });
-  }, [auth, cams, countByCam, camName, leafletReady, setFilter, setView, moving]);
+  }, [auth, cams, countByCam, camName, leafletReady, setFilter, setView, moving, spotKey]);
 
   useEffect(() => {
     const L = window.L;
@@ -361,7 +410,9 @@ export function MapView(app) {
       <div className=${cx("mapbox", full && "is-full")}>
         <div className=${cx("map", sat && "is-sat")} ref=${elRef} />
         ${trouble && html`<div className="mapbox__note is-low" role="status">${trouble}</div>`}
+        ${windOn && html`<canvas className="windmap__wind" ref=${canvasRef} />`}
         ${lines && html`<div className="mapbox__note" role="status">${parcelNote}</div>`}
+        ${windOn && !lines && html`<div className="mapbox__note" role="status">Wind now: ${windNow.unsure ? "direction uncertain" : "from " + windNow.dir} · ${Math.round(windNow.speed)} mph</div>`}
         ${data.canPin && !moving && html`<button type="button" className="mapbox__move" onClick=${beginMove}>
           <${Icon} name="pin" size=${16} />Move pins
         </button>`}
@@ -385,7 +436,8 @@ export function MapView(app) {
           ${menu && html`<div className="mapbox__menu" role="group" aria-label="Map layers">
             ${[["Satellite photos", sat, () => setLayer(sat ? "map" : "satellite")],
               ["Property lines", lines, () => { zoomForLines.current = !lines; setParcels(lines ? "off" : "on"); }],
-              ["Harvests", showHarvests, () => setHarvestLayer(showHarvests ? "off" : "on")]].map(([label, on, flip]) => html`
+              ["Harvests", showHarvests, () => setHarvestLayer(showHarvests ? "off" : "on")],
+              ...(windNow ? [["Wind and scent", windLayer === "on", () => setWindLayer(windLayer === "on" ? "off" : "on")]] : [])].map(([label, on, flip]) => html`
               <button type="button" key=${label} role="switch" aria-checked=${on} onClick=${flip}>
                 <span>${label}</span><i className=${on ? "is-on" : ""} /></button>`)}
           </div>`}

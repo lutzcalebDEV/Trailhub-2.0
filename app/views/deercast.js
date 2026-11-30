@@ -8,7 +8,7 @@ import { bestSit } from "../analytics.js";
 import { windowLabel } from "./insights.js";
 import { cx, tone, dayName, when, FAR, useCast, Week, takeOpenDay } from "./castcard.js";
 import { WindMap } from "./windmap.js";
-import { allStands } from "./livewind.js";
+import { allStands } from "../nearby.js";
 import { calmAir } from "../terrain.js";
 import { WindNow } from "./windnow.js";
 
@@ -76,7 +76,6 @@ export function DeerCast(app) {
       message="DeerCast fills in once the weather forecast loads. Pull down to try again." />`;
   }
   const day = cast.days.find((d) => d.key === picked) || cast.days[0];
-  const stands = (data.cameras || []).filter((c) => (data.stands || {})[c.name]);
 
   // Until a time is chosen: now, if it's that day, or else the day's best moment.
   const P = day.points, last = P.length - 1;
@@ -90,7 +89,7 @@ export function DeerCast(app) {
   const hour = Math.min(23, Math.floor(at / 4));
   const band = bandOf(p.score);
   const site = siteOf(data);
-  const spots = allStands(app).map((s) => ({ ...s, name: s.id, rating: s.camera ? standWind((data.stands || {})[s.camera], wind) : null,
+  const spots = allStands(app).map((s) => ({ ...s, name: s.id, rating: standWind(s.notes, wind),
     air: calmAir(data.terrain, s, wind, p.t, site, w && w.rain >= 0.1) }));
   const sit = bestSit(app.captures, app.ov, site && { ...daylight(new Date(now), site), has: (d) => inDaylight(d, site) });
   const pickDay = (k) => { setPicked(k); setChosen(null); };
@@ -139,7 +138,7 @@ export function DeerCast(app) {
           <b>${when(v)}</b>
         </button>`)}
       </div>
-      <p className="castnote">Streaks show the wind.${spots.some((s) => !s.camera) ? " Trails show where scent blows from each stand." : ""}${spots.some((s) => s.camera) ? " Blue dots are cameras; Live wind names them when tapped." : ""}${spots.some((s) => !s.pinned) ? " Pins are approximate until moved on the Map page." : ""}${stands.length ? " Stand ratings are best guesses and don't change the score." : ""}${wind && wind.unsure ? " Forecasts disagree by more than 45° here, so check the wind when you arrive." : ""}${wind && wind.speed < 3 ? " Wind this light can drift any direction." : ""}${spots.some((s) => !s.camera && s.air && s.air.toward != null) ? " In calm air, plumes follow the slope of the land: an estimate." : ""}</p>
+      <p className="castnote">Streaks show the wind.${spots.some((s) => !s.camera) ? " Trails show where scent blows from each stand." : ""}${spots.some((s) => s.camera) ? " Blue dots are cameras; Live wind names them when tapped." : ""}${spots.some((s) => !s.pinned) ? " Pins are approximate until moved on the Map page." : ""}${spots.some((s) => s.notes) ? " Stand ratings are best guesses from where the nearby cameras are, and don't change the score." : ""}${wind && wind.unsure ? " Forecasts disagree by more than 45° here, so check the wind when you arrive." : ""}${wind && wind.speed < 3 ? " Wind this light can drift any direction." : ""}${spots.some((s) => !s.camera && s.air && s.air.toward != null) ? " In calm air, plumes follow the slope of the land: an estimate." : ""}</p>
     </section>
 
     ${sit && html`<button type="button" className="linkrow" onClick=${() => { app.setFilter({ camera: sit.camera }); app.setView("gallery"); }}>

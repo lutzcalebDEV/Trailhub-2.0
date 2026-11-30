@@ -130,6 +130,29 @@ class Client:
         return [p for p in photos if isinstance(p, dict)]
 
 
+    def recent_photos(self, camera_ids, total=300, page=100, is_known=None):
+        """The newest photos across these cameras, up to `total`, fetched a page at a
+        time. Stops early at a page holding a photo `is_known(photo)` says is already
+        saved: everything older than it was seen on an earlier run.
+        """
+        out, seen, end = [], set(), "2100-01-01T00:00:00.000Z"
+        while len(out) < total:
+            want = min(page, total - len(out))
+            batch = self.photos(camera_ids, limit=want, date_end=end)
+            fresh = [p for p in batch if _pid(p) not in seen]
+            seen.update(_pid(p) for p in fresh)
+            out.extend(fresh)
+            dates = [p.get("date") for p in batch if p.get("date")]
+            if len(batch) < want or not fresh or not dates or (is_known and any(is_known(p) for p in batch)):
+                break
+            end = min(dates)
+        return out
+
+
+def _pid(photo):
+    return str(photo.get("id") or photo.get("_id") or id(photo))
+
+
 # ---- photo + camera helpers -------------------------------------------------
 
 def image_url(photo, sizes=("large", "medium", "small")):

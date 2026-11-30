@@ -6,7 +6,7 @@ import { Icon } from "../icons.js";
 import { confirmSheet, chooseSheet } from "../ask.js";
 import { parseHours, windOver, standWind, siteOf } from "../deercast.js";
 import { calmAir, scentText } from "../terrain.js";
-import { allStands } from "./livewind.js";
+import { allStands, nearText, windsText } from "../nearby.js";
 import { WindNow } from "./windnow.js";
 
 export function Stands(app) {
@@ -28,7 +28,7 @@ export function Stands(app) {
     setBusy("");
   };
   const rowOf = (s) => {
-    const r = s.camera ? standWind((data.stands || {})[s.camera], wind) : null;
+    const r = standWind(s.notes, wind);
     const acts = s.camera ? [{ label: "Move", icon: "map", onClick: () => setView("map") }]
       : mine(s) ? [{ label: "Edit", icon: "pencil", onClick: () => openWind({ start: s.id }) },
         { label: "Delete", icon: "trash", danger: true, onClick: () => remove(s) }] : [];
@@ -45,7 +45,8 @@ export function Stands(app) {
     return html`<${SwipeRow} key=${s.id} actions=${acts}>
       <button type="button" className="insetrow" onClick=${() => openWind({ show: s.id })}>
         <span className=${"standrow__icon" + (s.camera ? " is-cam" : "")}><${Icon} name=${s.camera ? "camera" : "stand"} size=${19} /></span>
-        <span className="insetrow__text"><b>${s.label}</b><small>${s.camera ? (s.pinned ? "Pinned on the Map" : "Pin is approximate") : `Added by ${s.by || "someone"}`}</small>
+        <span className="insetrow__text"><b>${s.label}</b><small>${s.camera ? (s.pinned ? "Pinned on the Map" : "Pin is approximate") : [`Added by ${s.by || "someone"}`, windsText(s.notes)].filter(Boolean).join(" · ")}</small>
+          ${!s.camera && html`<small>${s.near.length ? "Cameras: " : ""}${nearText(s)}</small>`}
           ${s.air && html`<small>${s.air.text}${s.air.toward != null ? " (estimate)" : ""}</small>`}</span>
         ${r && html`<span className=${"windpill is-" + r.level}>${r.text}</span>`}
       </button>
@@ -72,7 +73,7 @@ export function Stands(app) {
     ${cams.length > 0 && html`<section>
       <h2 className="grouphead">${cams.length} camera${cams.length === 1 ? "" : "s"}</h2>
       <ul className="inset">${cams.map(rowOf)}</ul>
-      ${cams.some((s) => !s.pinned) && html`<p className="groupfoot">Pins marked approximate can be moved on the Map page.</p>`}
+      ${cams.some((s) => !s.pinned) && html`<p className="groupfoot">Pins marked approximate can be moved on the Map page. Stand ratings only use pinned cameras.</p>`}
     </section>`}
   </div>`;
 }

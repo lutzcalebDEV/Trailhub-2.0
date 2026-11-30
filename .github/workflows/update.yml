@@ -58,7 +58,7 @@ jobs:
 
           # ...fetch new photos (pull.py only downloads ones it hasn't seen, tracked
           # in store.json, so re-running is cheap and idempotent)...
-          python pull.py --limit 100
+          python pull.py --limit 300
 
           # ...add optional AI labels (never allowed to stop new photos publishing)...
           python ai_tag.py || echo "::warning::AI tagging failed; photos still publish."

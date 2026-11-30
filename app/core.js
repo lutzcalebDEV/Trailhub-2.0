@@ -968,6 +968,7 @@ export const LS = {
   castHours: "trailhub-deercast-hours",
   mapParcels: "trailhub-map-parcels",
   mapHarvests: "trailhub-map-harvests",
+  mapWind: "trailhub-map-wind",
   alertsNudge: "trailhub-alerts-nudge",
 };
 

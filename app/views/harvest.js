@@ -7,7 +7,7 @@ import { confirmSheet, chooseSheet } from "../ask.js";
 import { isoDay, parseIsoDay, fmtDateLong, fmtTime, newUploadId, uploadPhoto, uploadThumb, uploadImageUrl, StorageFull } from "../core.js";
 import { siteOf, conditionsAt } from "../deercast.js";
 import { prepare } from "../upload.js";
-import { allStands } from "./livewind.js";
+import { allStands } from "../nearby.js";
 import { loadLeaflet, SAT_TILES, SAT_CREDIT } from "./mapview.js";
 
 const hhmm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;

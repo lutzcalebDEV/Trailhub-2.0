@@ -10,8 +10,9 @@ import { parseHours, windOver, standWind } from "../deercast.js";
 import { calmAir, scentText } from "../terrain.js";
 import { showParcels } from "../parcels.js";
 import { loadLeaflet, SAT_TILES, SAT_CREDIT } from "./mapview.js";
-import { runWind, plumeColor, makePin, declutter } from "./windmap.js";
+import { runWind, plumeColor, makePin, declutter, nearLines } from "./windmap.js";
 import { useWindNow } from "./windnow.js";
+import { allStands, nearText, windsText } from "../nearby.js";
 
 const HOUR = 3600000;
 const AHEAD = 18;
@@ -37,14 +38,8 @@ function shiftNote(hours) {
     : `Holding near ${first.wind.dir} through ${fmtTime(new Date(hours[hours.length - 1].t))}`;
 }
 
-// Every stand: the cameras (fixed here; their pins move on the Map page) and added ones.
-export function allStands({ data, stands, camName }) {
-  return [
-    ...(data.cameras || []).filter((c) => c.latitude != null && c.longitude != null)
-      .map((c) => ({ id: "cam:" + c.name, camera: c.name, label: camName(c.name), latitude: c.latitude, longitude: c.longitude, pinned: c.pinned })),
-    ...(stands || []).map((s) => ({ id: s.id, label: s.name, latitude: s.lat, longitude: s.lng, pinned: true, by: s.by })),
-  ];
-}
+// Every stand, with the cameras near it and its wind notes (nearby.js).
+export { allStands };
 
 // `start`: "new" opens ready to place a stand, a stand's id opens it for changes; either
 // way it closes when that's done. `show`: a stand to open on.
@@ -86,7 +81,7 @@ export function LiveWind({ app, site, start, show, onClose }) {
   }, [data.forecast, now]);
   const cur = hours[Math.min(pick, hours.length - 1)] || null;
   const wind = cur ? cur.wind : null;
-  const list = allStands(app).map((s) => ({ ...s, rating: s.camera ? standWind((data.stands || {})[s.camera], wind) : null,
+  const list = allStands(app).map((s) => ({ ...s, rating: standWind(s.notes, wind),
     air: cur ? calmAir(data.terrain, s, wind, cur.t, site, cur.rain >= 0.1) : null }));
   const chosen = list.find((s) => s.id === sel) || null;
   const mine = (s) => !s.camera && auth && (auth.admin || String(s.by).toLowerCase() === String(auth.user).toLowerCase());
@@ -177,6 +172,15 @@ export function LiveWind({ app, site, start, show, onClose }) {
     map.on("zoomend moveend", tidy);
     return () => { cancelAnimationFrame(raf); map.off("zoomend moveend", tidy); group.remove(); };
   }, [ready, pinKey]);
+
+  // The picked stand's lines to the cameras near it.
+  const nearKey = chosen && !edit ? chosen.id + chosen.near.map((n) => n.camera + n.dist).join() : "";
+  useEffect(() => {
+    const L = window.L, map = mapRef.current;
+    if (!L || !map || !nearKey) return undefined;
+    const group = nearLines(L, map, chosen, data.cameras);
+    return () => { group.remove(); };
+  }, [ready, nearKey]);
 
   // The wind, and a plume from each stand, read fresh on every frame.
   const live = useRef({});
@@ -295,7 +299,9 @@ export function LiveWind({ app, site, start, show, onClose }) {
       : html`<div>
           ${chosen ? html`<div className="livewind__stand">
               <div className="livewind__head"><b>${chosen.camera ? "(Cam) " : ""}${chosen.label}</b>
-                <small>${scentText(wind, chosen.air)}${chosen.air ? " (estimate)" : ""}${chosen.rating && !chosen.air ? ` · ${chosen.rating.text} (guess)` : ""}</small></div>
+                <small>${scentText(wind, chosen.air)}${chosen.air ? " (estimate)" : ""}${chosen.rating && !chosen.air ? ` · ${chosen.rating.text} (guess)` : ""}</small>
+                ${chosen.notes && windsText(chosen.notes) && html`<small>${windsText(chosen.notes)}</small>`}
+                ${(chosen.near.length > 0 || !chosen.camera) && html`<small>${chosen.near.length ? "Cameras: " : ""}${nearText(chosen, 3)}</small>`}</div>
               ${mine(chosen) && html`<button type="button" className="livewind__icon" aria-label=${`Edit ${chosen.label}`} onClick=${() => startEdit(chosen)}><${Icon} name="pencil" size=${18} /><span>Edit</span></button>
                 <button type="button" className="livewind__icon" aria-label=${`Delete ${chosen.label}`} disabled=${!!busy} onClick=${remove}><${Icon} name="trash" size=${18} /><span>Delete</span></button>`}
               <button type="button" className="livewind__icon" aria-label="Back to all stands" onClick=${() => setSel(null)}><${Icon} name="x" size=${18} /><span>Done</span></button>

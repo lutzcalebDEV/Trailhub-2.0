@@ -16,7 +16,7 @@ USAGE
                       $env:SPYPOINT_PASSWORD="your-password"
      (Or put them in a file named `.env` next to this script -- see README.)
   3. python pull.py                # fetch new photos, merge into store, write data.js
-     python pull.py --limit 200    # pull more photos per camera (default 100)
+     python pull.py --limit 600    # look further back: newest photos across all cameras (default 300)
      python pull.py --rebuild      # rebuild data.js from local store (no network)
      python pull.py --inspect      # print the raw shape of one photo and exit
      python pull.py --demo         # write sample data.js, no login/network needed
@@ -1594,46 +1594,19 @@ def run_pull(limit, inspect):
     try:
         cameras = client.cameras()
         print(f"Found {len(cameras)} camera(s).")
-        photos = client.photos([c.get("id") for c in cameras if c.get("id")], limit=limit)
+        # Newest first, a page at a time, until photos already saved show up (or
+        # `limit` in all), so a big upload from several cameras at once isn't cut short.
+        store = load_store()
+
+        def known(photo):
+            pid = _first(photo, "id", "photoId", "_id", "photo_id")
+            return bool(pid) and ("sp_" + str(pid).replace("/", "_")) in store
+        photos = client.recent_photos([c.get("id") for c in cameras if c.get("id")], total=limit, is_known=known)
     except spypoint_api.SpypointError as e:
         if os.environ.get("GITHUB_ACTIONS"):
             print(f"::error title=SPYPOINT::{e}")
         sys.exit(f"ERROR: {e}")
     print(f"Retrieved {len(photos)} photo record(s).")
-
-    # --- TEMP DIAGNOSTIC (remove once the real species field is confirmed) ---
-    # Writes a sanitized snapshot of the first few photos so we can see SPYPOINT's
-    # actual tag schema. Field NAMES plus tag-like VALUES only; anything that could
-    # be sensitive (image URLs, GPS, account ids, tokens) is omitted.
-    try:
-        _SENSITIVE = ("host", "path", "url", "gps", "lat", "lng", "lon", "coord",
-                      "token", "user", "account", "uuid", "email", "pass",
-                      "secret", "key", "hash", "sig")
-
-        def _safe(k, v):
-            if any(s in str(k).lower() for s in _SENSITIVE):
-                return "<omitted>"
-            sv = json.dumps(v, default=str)
-            if len(sv) > 240 or "http" in sv.lower():
-                return "<omitted>"
-            return v
-
-        probe = []
-        for p in photos[:5]:
-            r = _raw(p)
-            if not isinstance(r, dict):
-                continue
-            det = _collect_species_tags(r)
-            probe.append({
-                "fields": {k: _safe(k, v) for k, v in r.items()},
-                "detected": det,
-                "normalized": normalize_species(det),
-            })
-        atomic_write_text(HERE / "_schema_probe.json", json.dumps(probe, indent=2, default=str))
-        print("Wrote _schema_probe.json (temporary tag diagnostic).")
-    except Exception as _e:
-        print(f"  [probe] skipped: {_e}")
-    # --- END TEMP DIAGNOSTIC -------------------------------------------------
 
     if inspect:
         if not photos:
@@ -1661,7 +1634,7 @@ def run_pull(limit, inspect):
         camera_meta.append(meta)
 
     PHOTOS_DIR.mkdir(exist_ok=True)
-    store = load_store()          # durable history, keyed by stable id
+    # store: durable history, keyed by stable id (loaded above)
     before = len(store)
     new_count = 0
     skipped = 0
@@ -1799,7 +1772,7 @@ def run_thumbs():
 
 def main():
     ap = argparse.ArgumentParser(description="Pull SPYPOINT photos and build TrailHub data.")
-    ap.add_argument("--limit", type=int, default=100, help="max photos per camera (default 100)")
+    ap.add_argument("--limit", type=int, default=300, help="most photos to look at per run, newest first, across all cameras (default 300)")
     ap.add_argument("--inspect", action="store_true", help="print raw photo shape and exit")
     ap.add_argument("--demo", action="store_true", help="write sample data, no login needed")
     ap.add_argument("--rebuild", action="store_true", help="regenerate data.js from the local store, no network")
