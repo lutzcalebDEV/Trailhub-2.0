@@ -308,7 +308,14 @@ async function dispatchUpdate(env) {
     headers: { ...ghHeaders({ ...env, GITHUB_TOKEN: token }), "Content-Type": "application/json" },
     body: JSON.stringify({ ref: env.GITHUB_BRANCH || "main" }),
   });
-  if (!r.ok) throw new Error(`Workflow dispatch failed (${r.status}): ${await r.text()}`);
+  if (!r.ok) {
+    // Which token was used, without showing it: which setting it came from, its
+    // length and the start of its SHA-256, to compare with the one meant to be there.
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(token || ""))));
+    const print = [...digest.slice(0, 4)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    throw new Error(`Workflow dispatch failed (${r.status}) with ${env.DISPATCH_TOKEN ? "DISPATCH_TOKEN" : "GITHUB_TOKEN"} `
+      + `(${String(token || "").length} chars, sha ${print}): ${await r.text()}`);
+  }
 }
 
 // Comparing hashes keeps the check's timing from revealing the password.
