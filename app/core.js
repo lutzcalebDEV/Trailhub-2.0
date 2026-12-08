@@ -242,6 +242,7 @@ export async function loadCachedData() {
 export async function forgetPrivateData() {
   mediaPass = null;
   held = null;
+  mapEdit = false;
   try { localStorage.removeItem(MEDIA_KEY); } catch (e) {}
   try {
     const kept = await caches.open(DATA_CACHE);
@@ -259,18 +260,28 @@ function cleanPins(raw) {
   return Object.fromEntries(Object.entries(raw.pins).filter(([, v]) =>
     Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)));
 }
+// Whether this person may edit the map (move pins, add and change stands): the
+// Worker says so with the pins, so a permission an admin gives shows up on the next
+// refresh, no signing in again. An older Worker doesn't say: then everyone may.
+let mapEdit = false;
+export const canEditMap = () => mapEdit;
 const keepPins = async (pins) => {
-  try { await (await caches.open(DATA_CACHE)).put(PINS_KEY, new Response(JSON.stringify({ pins }))); } catch (e) {}
+  try { await (await caches.open(DATA_CACHE)).put(PINS_KEY, new Response(JSON.stringify({ pins, canEdit: mapEdit }))); } catch (e) {}
 };
 async function fetchPins() {
-  const pins = cleanPins(await getJSON("/pins"));
-  if (pins) keepPins(pins);
+  const raw = await getJSON("/pins");
+  const pins = cleanPins(raw);
+  if (pins) { mapEdit = raw.canEdit !== false; keepPins(pins); }
   return pins;
 }
 async function cachedPins() {
   try {
     const hit = await (await caches.open(DATA_CACHE)).match(PINS_KEY);
-    return hit && apiAuth ? cleanPins(await hit.json()) : null;
+    if (!hit || !apiAuth) return null;
+    const raw = await hit.json();
+    const pins = cleanPins(raw);
+    if (pins) mapEdit = raw.canEdit !== false;
+    return pins;
   } catch (e) { return null; }
 }
 export async function remoteSavePins(changes, auth) {
@@ -1213,7 +1224,7 @@ export function useData(auth, onSignedOut, pollMs = 5 * 60 * 1000) {
     if (newer) out.forecast = forecast;
     let cams = data.cameras;
     if (pins) {
-      out.canPin = true;
+      out.canPin = canEditMap(); // also who may add and change stands
       if (cams.some((c) => pins[c.name])) cams = cams.map((c) => (pins[c.name]
         ? { ...c, latitude: pins[c.name][0], longitude: pins[c.name][1], pinned: true } : c));
     }

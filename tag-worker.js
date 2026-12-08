@@ -43,7 +43,8 @@
 //                     403 { pending: true } for an account that isn't approved yet
 //   POST /register    with { "user": "...", "password": "..." } -> a pending account
 //   GET  /accounts    (admin) -> { accounts: [{ name, status, admin, created }], enabled }
-//   POST /accounts    (admin) with { "user": "...", "action": "approve"|"remove"|"admin"|"unadmin" }
+//   POST /accounts    (admin) with { "user": "...", "action": "approve"|"remove"|"admin"|"unadmin"|"mapper"|"unmapper" }
+//                     ("mapper": may add, move and delete stands and move camera pins)
 //                     ("remove" with "uploads": true also deletes everything they uploaded)
 //   POST /passkey/options   { purpose: "login"|"signup"|"add", user? } -> a Face ID challenge + ticket
 //   POST /passkey/register  { purpose, ticket, credential, label } saves a passkey
@@ -428,29 +429,33 @@ async function passwordMatches(acct, pw) {
 async function checkPassword(env, user, password) {
   if (await isShared(env, user)) {
     return env.UPLOAD_PASSWORD && (await sameText(password, env.UPLOAD_PASSWORD))
-      ? { user: env.UPLOAD_USER, admin: true } : null;
+      ? { user: env.UPLOAD_USER, admin: true, mapper: true } : null;
   }
   const acct = await getAccount(env, user);
   if (!acct || !acct.hash) return null; // no account, or one that only uses Face ID
   if (!(await passwordMatches(acct, password))) return null;
   if (acct.status !== "approved") return { pending: true };
-  return { user: acct.name, admin: !!acct.admin };
+  return roleOf(acct);
 }
 
-// Who sent this request: { user, admin } or null. Accepts a session token
+// What an approved account may do. "mapper": add, move and delete stands and move
+// camera pins. Admins always may; a member may when an admin allows it.
+const roleOf = (acct) => ({ user: acct.name, admin: !!acct.admin, mapper: !!acct.admin || !!acct.mapper });
+
+// Who sent this request: { user, admin, mapper } or null. Accepts a session token
 // (Bearer) or, for older copies of the site, the username and password (Basic).
 async function authenticate(request, env) {
   const header = request.headers.get("Authorization") || "";
   if (header.startsWith("Bearer ")) {
     const claims = await readToken(env, header.slice(7));
     if (!claims) return null;
-    if (await isShared(env, claims.u)) return { user: env.UPLOAD_USER, admin: true };
+    if (await isShared(env, claims.u)) return { user: env.UPLOAD_USER, admin: true, mapper: true };
     // Looked up each time, so removing an account or changing its role applies at once.
     const acct = await getAccount(env, claims.u);
     if (!acct || acct.status !== "approved") return null;
     // Sessions from before a password change are signed out (see handlePassword).
     if (acct.sessionsFrom && claims.exp - SESSION_DAYS * 86400000 < acct.sessionsFrom) return null;
-    return { user: acct.name, admin: !!acct.admin };
+    return roleOf(acct);
   }
   if (header.startsWith("Basic ")) {
     let decoded;
@@ -508,7 +513,7 @@ async function handlePassword(request, env, who) {
 
 // Best effort: a push alert to every admin's phone that has alerts turned on, so a
 // new sign-up doesn't sit unnoticed. Uses the same Web Push as sighting alerts.
-async function notifyAdmins(env, text) {
+async function notifyAdmins(env, text, title = "New account request", tag = "signup") {
   if (!pushReady(env)) return;
   const isAdmin = {};
   let cursor;
@@ -524,7 +529,7 @@ async function notifyAdmins(env, text) {
         isAdmin[name] = shared || !!(acct && acct.status === "approved" && acct.admin);
       }
       if (!isAdmin[name]) continue;
-      const r = await sendPush(env, entry.sub, { title: "New account request", body: text, url: "./", tag: "signup" }).catch(() => "error");
+      const r = await sendPush(env, entry.sub, { title, body: text, url: "./", tag }).catch(() => "error");
       if (r === "gone") await env.ACCOUNTS.delete(k.name);
     }
     cursor = page.list_complete ? undefined : page.cursor;
@@ -879,7 +884,7 @@ async function listAccounts(env) {
     const page = await env.ACCOUNTS.list({ prefix: "user:", cursor });
     const rows = await Promise.all(page.keys.map((k) => env.ACCOUNTS.get(k.name, "json")));
     for (const a of rows) {
-      if (a) out.push({ name: a.name, status: a.status, admin: !!a.admin, created: a.created, approvedBy: a.approvedBy || null, faceIdOnly: !a.hash });
+      if (a) out.push({ name: a.name, status: a.status, admin: !!a.admin, mapper: !!a.admin || !!a.mapper, created: a.created, approvedBy: a.approvedBy || null, faceIdOnly: !a.hash });
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
@@ -924,10 +929,12 @@ async function handleAccounts(request, env, who) {
     await env.ACCOUNTS.delete(accountKey(user));
     await dropEntriesFor(env, "push:", acct.name);
     await dropEntriesFor(env, "cred:", acct.name);
-  } else if (action === "approve" || action === "admin" || action === "unadmin") {
+  } else if (["approve", "admin", "unadmin", "mapper", "unmapper"].includes(action)) {
     if (action === "approve") { acct.status = "approved"; acct.approvedBy = who.user; }
     if (action === "admin") acct.admin = true;
     if (action === "unadmin") acct.admin = false;
+    if (action === "mapper") acct.mapper = true;
+    if (action === "unmapper") acct.mapper = false;
     await env.ACCOUNTS.put(accountKey(user), JSON.stringify(acct));
   } else {
     return json({ error: "Unknown action." }, 400);
@@ -1310,8 +1317,9 @@ async function handlePins(request, env, who) {
   if (!env.ACCOUNTS) return json({ error: "Pins need the ACCOUNTS namespace." }, 503);
   const saved = (await env.ACCOUNTS.get(PINS_KEY, "json")) || {};
   const pins = saved.pins && typeof saved.pins === "object" ? saved.pins : {};
-  if (request.method === "GET") return json({ pins });
+  if (request.method === "GET") return json({ pins, canEdit: !!who.mapper });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  if (!who.mapper) return json({ error: "Ask an admin to let you edit the map." }, 403);
   const payload = await request.json().catch(() => null);
   const changes = payload && payload.pins && typeof payload.pins === "object" && !Array.isArray(payload.pins)
     ? Object.entries(payload.pins) : [];
@@ -1338,7 +1346,8 @@ async function handlePins(request, env, who) {
 //   GET  /stands                     -> { stands: [...] }
 //   POST /stands { stand: {...} }    adds one, or changes it when it has an id
 //   POST /stands { remove: id }
-// People change their own; an admin can change any.
+// Only people allowed to edit the map (admins, and members an admin allows) add,
+// change or delete stands, anyone's.
 const STAND_PREFIX = "stand:";
 const STAND_MAX = 100;
 async function handleStands(request, env, who) {
@@ -1347,15 +1356,15 @@ async function handleStands(request, env, who) {
     const page = await env.ACCOUNTS.list({ prefix: STAND_PREFIX });
     return (await Promise.all(page.keys.map((k) => env.ACCOUNTS.get(k.name, "json")))).filter(Boolean);
   };
-  if (request.method === "GET") return json({ stands: await readAll() });
+  if (request.method === "GET") return json({ stands: await readAll(), canEdit: !!who.mapper });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  if (!who.mapper) return json({ error: "Ask an admin to let you edit the map." }, 403);
   const payload = (await request.json().catch(() => null)) || {};
   const s = payload.stand && typeof payload.stand === "object" ? payload.stand : null;
   const wanted = payload.remove || (s && s.id) || null;
   if (wanted && !HARVEST_ID.test(String(wanted))) return json({ error: "Not found." }, 404);
   const old = wanted ? await env.ACCOUNTS.get(STAND_PREFIX + wanted, "json") : null;
   if (wanted && !old) return json({ error: "Not found." }, 404);
-  if (old && !who.admin && String(old.by).toLowerCase() !== who.user.toLowerCase()) return json({ error: "Not yours." }, 403);
   if (payload.remove) {
     await env.ACCOUNTS.delete(STAND_PREFIX + wanted);
     return json({ ok: true, removed: wanted });
@@ -1506,10 +1515,41 @@ async function handlePushNotify(request, env) {
   return json({ ok: true, sent, removed, failed });
 }
 
+// When the 5-minute photo pull can't be started (most often an expired GitHub token),
+// new photos and alerts wait on GitHub's own timer, hours apart. Admins hear about it
+// after 20 minutes of failures, then at most twice a day until it works again.
+const STALL_KEY = "ops:dispatch-failing";
+const STALL_WARN_AFTER_MS = 20 * 60000;
+const STALL_REPEAT_MS = 12 * 3600000;
+async function noteDispatch(env, error) {
+  if (!env.ACCOUNTS) return;
+  const was = await env.ACCOUNTS.get(STALL_KEY, "json");
+  if (!error) { if (was) await env.ACCOUNTS.delete(STALL_KEY); return; }
+  const now = Date.now();
+  const state = was || { since: now };
+  if (now - state.since >= STALL_WARN_AFTER_MS && (!state.warnedAt || now - state.warnedAt >= STALL_REPEAT_MS)) {
+    const badToken = /\((401|403)\)/.test(String(error.message));
+    await notifyAdmins(env, badToken
+      ? "GitHub turned down the Worker's token, so new photos and alerts are delayed by hours. Make a new token, then run: npx wrangler secret put GITHUB_TOKEN"
+      : "The Worker can't start photo updates, so new photos and alerts are delayed. " + String(error.message).slice(0, 120),
+      "Photo updates are stalled", "stalled").catch(() => {});
+    state.warnedAt = now;
+    await env.ACCOUNTS.put(STALL_KEY, JSON.stringify(state));
+  } else if (!was) {
+    await env.ACCOUNTS.put(STALL_KEY, JSON.stringify(state));
+  }
+}
+
 export default {
   // Cron Trigger (wrangler.toml): GitHub's own cron is heavily throttled on this repo.
   async scheduled(event, env) {
-    await dispatchUpdate(env);
+    try {
+      await dispatchUpdate(env);
+    } catch (e) {
+      await noteDispatch(env, e).catch(() => {});
+      throw e; // still shows in the Worker's logs
+    }
+    await noteDispatch(env, null).catch(() => {});
   },
 
   async fetch(request, env) {

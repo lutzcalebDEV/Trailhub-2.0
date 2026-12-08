@@ -122,7 +122,7 @@ export function DeerCast(app) {
       ${site && html`<${WindMap} stands=${spots} site=${site} wind=${wind} time=${time} onOpen=${() => app.openWind()} />`}
       ${site && html`<div className="castacts">
         <${Btn} variant="primary" icon="expand" onClick=${() => app.openWind()}>Live wind</${Btn}>
-        <${Btn} icon="pin" onClick=${() => app.openWind({ start: "new" })}>Add stand</${Btn}>
+        ${data.canPin && html`<${Btn} icon="pin" onClick=${() => app.openWind({ start: "new" })}>Add stand</${Btn}>`}
         <${Btn} icon="stand" onClick=${() => app.setView("stands")}>Stands</${Btn}>
       </div>`}
       ${site && html`<${WindNow} site=${site} forecast=${data.forecast} now=${now} />`}

@@ -416,7 +416,7 @@ export function MapView(app) {
         ${data.canPin && !moving && html`<button type="button" className="mapbox__move" onClick=${beginMove}>
           <${Icon} name="pin" size=${16} />Move pins
         </button>`}
-        ${!moving && html`<button type="button" className="mapbox__move is-second" onClick=${() => openWind({ start: "new" })}>
+        ${data.canPin && !moving && html`<button type="button" className="mapbox__move is-second" onClick=${() => openWind({ start: "new" })}>
           <${Icon} name="stand" size=${16} />Add stand
         </button>`}
         ${moving && html`<div className="movebar" role="region" aria-label="Move pins">

@@ -2405,3 +2405,12 @@ button.harvest__photo { cursor: pointer; }
 /* Lines from a picked stand to the cameras near it, with the distance halfway. */
 .nearline__tag { position: absolute; transform: translate(-50%, -50%); padding: 2px 7px; border-radius: 999px;
   background: rgba(10,14,12,.82); color: #fff; font: 600 11.5px/1.3 var(--font); white-space: nowrap; pointer-events: none; }
+
+/* Accounts: room for the map, admin and remove buttons on a phone. */
+.acctrow { flex-wrap: wrap; }
+.acctrow__body { flex-basis: 140px; }
+
+/* Home: DeerCast as a short card under the photos. */
+.cast--compact .cast__main { padding-top: 12px; padding-bottom: 12px; }
+.cast--compact .cast__head { font-size: 17px; }
+.cast--compact .cast__stands { padding: 9px 16px; }

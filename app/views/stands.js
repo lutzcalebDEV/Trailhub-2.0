@@ -20,7 +20,8 @@ export function Stands(app) {
   const wind = row ? windOver([row]) : null;
   const list = allStands(app).map((s) => ({ ...s, air: calmAir(data.terrain, s, wind, now, site, row && row.rain >= 0.1) }));
   const scent = list.some((s) => s.air) ? "Calm air can differ at each stand" : `${scentText(wind, null)}, the same at every stand`;
-  const mine = (s) => !s.camera && auth && (auth.admin || String(s.by).toLowerCase() === String(auth.user).toLowerCase());
+  // Changing stands and moving pins is for people allowed to edit the map.
+  const mine = (s) => !s.camera && !!data.canPin;
   const remove = async (s) => {
     if (!(await confirmSheet({ title: `Delete ${s.label}?`, message: "It goes for everyone." }))) return;
     setBusy(s.id);
@@ -29,13 +30,13 @@ export function Stands(app) {
   };
   const rowOf = (s) => {
     const r = standWind(s.notes, wind);
-    const acts = s.camera ? [{ label: "Move", icon: "map", onClick: () => setView("map") }]
+    const acts = s.camera ? (data.canPin ? [{ label: "Move", icon: "map", onClick: () => setView("map") }] : [])
       : mine(s) ? [{ label: "Edit", icon: "pencil", onClick: () => openWind({ start: s.id }) },
         { label: "Delete", icon: "trash", danger: true, onClick: () => remove(s) }] : [];
     const menu = async () => {
       const pick = await chooseSheet({ title: s.label, options: [
         { value: "show", label: "Show on Live wind" },
-        ...(s.camera ? [{ value: "map", label: "Move its pin on the Map" }] : []),
+        ...(s.camera && data.canPin ? [{ value: "map", label: "Move its pin on the Map" }] : []),
         ...(mine(s) ? [{ value: "edit", label: "Rename or move" }, { value: "delete", label: "Delete", danger: true }] : []) ] });
       if (pick === "show") openWind({ show: s.id });
       else if (pick === "map") setView("map");
@@ -57,7 +58,7 @@ export function Stands(app) {
   const cams = list.filter((s) => s.camera).sort((a, b) => a.label.localeCompare(b.label));
   return html`<div className="col" style=${{ gap: 16 }}>
     <div className="castacts">
-      <${Btn} variant="primary" icon="pin" disabled=${!site} onClick=${() => openWind({ start: "new" })}>Add a stand</${Btn}>
+      ${data.canPin && html`<${Btn} variant="primary" icon="pin" disabled=${!site} onClick=${() => openWind({ start: "new" })}>Add a stand</${Btn}>`}
       <${Btn} icon="expand" disabled=${!site} onClick=${() => openWind()}>Live wind</${Btn}>
     </div>
     ${wind && html`<div className="windnow"><svg className="castarrow" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"
@@ -66,7 +67,7 @@ export function Stands(app) {
     ${site && html`<${WindNow} site=${site} forecast=${data.forecast} now=${now} />`}
     <section>
       <h2 className="grouphead">${added.length} stand${added.length === 1 ? "" : "s"}</h2>
-      ${added.length === 0 ? html`<p className="faint">No stands yet. Add one to see where your scent goes.</p>`
+      ${added.length === 0 ? html`<p className="faint">No stands yet.${data.canPin ? " Add one to see where your scent goes." : ""}</p>`
         : html`<ul className="inset">${added.map(rowOf)}</ul>`}
       ${added.some((s) => mine(s)) && html`<p className="groupfoot">Swipe a stand left to edit or delete it.</p>`}
     </section>

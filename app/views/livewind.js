@@ -51,9 +51,9 @@ export function LiveWind({ app, site, start, show, onClose }) {
   const [sel, setSel] = useState(show || null); // a stand's id
   // { id?, name } while placing a stand
   const [edit, setEdit] = useState(() => {
-    if (start === "new") return { name: "" };
+    if (start === "new" && data.canPin) return { name: "" };
     const s = start && allStands(app).find((x) => x.id === start);
-    return s ? { id: s.id, name: s.label } : null;
+    return s && data.canPin ? { id: s.id, name: s.label } : null;
   });
   const endEdit = () => { setError(""); if (start) onClose(); else setEdit(null); };
   const [listing, setListing] = useState(false); // the list of stands is open
@@ -84,7 +84,8 @@ export function LiveWind({ app, site, start, show, onClose }) {
   const list = allStands(app).map((s) => ({ ...s, rating: standWind(s.notes, wind),
     air: cur ? calmAir(data.terrain, s, wind, cur.t, site, cur.rain >= 0.1) : null }));
   const chosen = list.find((s) => s.id === sel) || null;
-  const mine = (s) => !s.camera && auth && (auth.admin || String(s.by).toLowerCase() === String(auth.user).toLowerCase());
+  // Changing stands is for people allowed to edit the map (an admin says who).
+  const mine = (s) => !s.camera && !!data.canPin;
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -262,7 +263,7 @@ export function LiveWind({ app, site, start, show, onClose }) {
             : html`<span><b>No wind forecast yet</b></span>`}
         </div>
       </div>
-      ${!edit && html`<button type="button" className="livewind__add" onClick=${() => startEdit(null)}><${Icon} name="pin" size=${19} />Add stand</button>`}
+      ${!edit && data.canPin && html`<button type="button" className="livewind__add" onClick=${() => startEdit(null)}><${Icon} name="pin" size=${19} />Add stand</button>`}
       <div className="livewind__side">
         <button type="button" className="livewind__tile" aria-pressed=${lines === "on"} onClick=${() => setLines(lines === "on" ? "off" : "on")}>
           <${Icon} name="parcels" size=${20} /><span>Lines</span></button>
@@ -289,7 +290,7 @@ export function LiveWind({ app, site, start, show, onClose }) {
           <div className="livewind__listhead"><b>${list.length} stand${list.length === 1 ? "" : "s"}</b>
             <button type="button" onClick=${() => { setSel(null); setListing(false); fitAll(true); }}>Show all on map</button>
             <button type="button" onClick=${() => { onClose(); app.setView("stands"); }}>Manage</button></div>
-          ${list.length === 0 && html`<p className="faint">No stands yet. Tap Add stand.</p>`}
+          ${list.length === 0 && html`<p className="faint">No stands yet.${data.canPin ? " Tap Add stand." : ""}</p>`}
           ${list.map((s) => html`<button type="button" key=${s.id} className=${"livewind__row" + (s.id === sel ? " is-active" : "")} onClick=${() => goTo(s)}>
             <span className=${"standrow__icon" + (s.camera ? " is-cam" : "")}><${Icon} name=${s.camera ? "camera" : "stand"} size=${18} /></span>
             <span className="livewind__head"><b>${s.camera ? "(Cam) " : ""}${s.label}</b><small>${scentText(wind, s.air)}${s.rating && !s.air ? ` · ${s.rating.text} (guess)` : ""}</small></span>

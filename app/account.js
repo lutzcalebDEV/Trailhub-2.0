@@ -264,8 +264,13 @@ export function AccountsDialog({ auth, uploads = [], onClose, onChanged, onUploa
                 return html`<div key=${a.name} className="acctrow">
                   <div className="acctrow__body">
                     <b>${a.name}</b>
-                    <small>${a.admin ? "Admin" : "Member"}${n ? ` · ${plural(n)}` : ""}${a.approvedBy ? ` · approved by ${a.approvedBy}` : ""}</small>
+                    <small>${a.admin ? "Admin" : a.mapper ? "Member · edits the map" : "Member"}${n ? ` · ${plural(n)}` : ""}${a.approvedBy ? ` · approved by ${a.approvedBy}` : ""}</small>
                   </div>
+                  ${!a.admin && html`<${Btn} sm variant="ghost" disabled=${busy === a.name}
+                    title="Lets them add, move and delete stands and move camera pins"
+                    onClick=${() => act(a.name, a.mapper ? "unmapper" : "mapper", a.mapper ? `${a.name} can't edit the map now` : `${a.name} can edit the map now`)}>
+                    ${a.mapper ? "Stop map edits" : "Allow map edits"}
+                  </${Btn}>`}
                   <${Btn} sm variant="ghost" disabled=${busy === a.name}
                     onClick=${() => act(a.name, a.admin ? "unadmin" : "admin", a.admin ? `${a.name} is a member now` : `${a.name} is an admin now`)}>
                     ${a.admin ? "Make member" : "Make admin"}
@@ -275,7 +280,7 @@ export function AccountsDialog({ auth, uploads = [], onClose, onChanged, onUploa
                 </div>`;
               })}
             </section>
-            <p className="form-note">Admins can approve sign-ups and manage accounts. The shared login is always an admin.</p>
+            <p className="form-note">Admins can approve sign-ups, manage accounts and edit the map. "Allow map edits" lets a member add, move and delete stands and move camera pins without being an admin. The shared login is always an admin.</p>
           </div>`}
   </${Dialog}>`;
 }

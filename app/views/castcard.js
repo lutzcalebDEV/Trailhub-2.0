@@ -56,7 +56,9 @@ function Score({ day }) {
 
 /* ------------------------------- Home card -------------------------------- */
 const RANK = { good: 0, risky: 1, avoid: 2 };
-export function CastCard(app) {
+// `compact` (Home): today's score, best times and the top two stands; the reasons
+// and the week are a tap away on DeerCast.
+export function CastCard({ compact, ...app }) {
   const [cast, now] = useCast(app, false);
   useEffect(() => { if (app.loadStands) app.loadStands(); }, [app.loadStands]);
   if (!cast) return null;
@@ -68,8 +70,8 @@ export function CastCard(app) {
   const all = next ? allStands(app) : [];
   const pool = all.some((s) => !s.camera && s.notes) ? all.filter((s) => !s.camera) : all;
   const stands = pool.map((s) => ({ name: s.label, r: standWind(s.notes, next.wind) })).filter((x) => x.r)
-    .sort((a, b) => RANK[a.r.level] - RANK[b.r.level]).slice(0, 4);
-  return html`<section className="cast" aria-label="DeerCast">
+    .sort((a, b) => RANK[a.r.level] - RANK[b.r.level]).slice(0, compact ? 2 : 4);
+  return html`<section className=${"cast" + (compact ? " cast--compact" : "")} aria-label="DeerCast">
     <button type="button" className="cast__main" onClick=${() => open(day.key)}>
       <span className="cast__text">
         <span className="cast__k"><${Icon} name="gauge" size=${15} />DeerCast · ${dayName(day)}</span>
@@ -77,18 +79,19 @@ export function CastCard(app) {
         ${left.length > 0 && html`<span className="cast__best">
           ${left.map((w) => html`<span key=${w.label}><${Icon} name=${w.label === "Morning" ? "sun" : "moon"} size=${14} />${when(w)}</span>`)}
         </span>`}
-        <span className="cast__why">${day.why}${cast.stale ? " · forecast is out of date" : ""}</span>
+        ${!compact && html`<span className="cast__why">${day.why}${cast.stale ? " · forecast is out of date" : ""}</span>`}
+        ${compact && cast.stale && html`<span className="cast__why">Forecast is out of date</span>`}
       </span>
       <${Score} day=${day} />
     </button>
     ${stands.length > 0 && html`<div className="cast__stands">
       ${stands.map((x) => html`<span key=${x.name}><b>${x.name}</b>
         <span className=${"windpill is-" + x.r.level}><${Icon} name=${x.r.level === "good" ? "check" : x.r.level === "avoid" ? "x" : "info"} size=${13} />${x.r.text}</span></span>`)}
-      <small>${next.label} wind, ${next.wind.unsure ? "direction uncertain," : next.wind.dir} ${Math.round(next.wind.speed)} mph · best guess</small>
+      ${!compact && html`<small>${next.label} wind, ${next.wind.unsure ? "direction uncertain," : next.wind.dir} ${Math.round(next.wind.speed)} mph · best guess</small>`}
     </div>`}
-    <${Week} days=${cast.days} onPick=${open} />
-    <button type="button" className="cast__more" onClick=${() => open(day.key)}>
+    ${!compact && html`<${Week} days=${cast.days} onPick=${open} />`}
+    ${!compact && html`<button type="button" className="cast__more" onClick=${() => open(day.key)}>
       <span>See hourly forecast and wind map</span><${Icon} name="chevronRight" size=${18} />
-    </button>
+    </button>`}
   </section>`;
 }
